@@ -200,6 +200,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = app;
+const handler = (req, res) => app(req, res);
+module.exports = handler;
 module.exports.app = app;
 module.exports.start = start;
