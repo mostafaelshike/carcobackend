@@ -46,7 +46,6 @@ const allowedOrigins = [
   'https://carcoweb.vercel.app',
   'https://carcodashbord.vercel.app'
 ]
-  .split(',')
   .map(origin => origin.trim())
   .filter(Boolean);
 
@@ -97,16 +96,29 @@ app.get('/', (req, res) => {
     status: 'ok'
   });
 });
-app.use('/api/cars', require('./routers/cars'));      
-app.use('/api/carsuser', require('./routers/caruser')); 
-app.use('/api/orders', require('./routers/order'));    
-app.use('/api/users', require('./routers/user'));  
-app.use('/api/favorites',require('./routers/favorite'))   
 
 const PORT = process.env.PORT || 8080;
 const MONGO_URI = process.env.MONGO_URI;
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
+
+let dbConnectionPromise = null;
+
+async function connectDatabase() {
+  if (mongoose.connection.readyState === 1) return;
+  if (!MONGO_URI) throw new Error('MONGO_URI is required');
+  if (!dbConnectionPromise) {
+    dbConnectionPromise = mongoose.connect(MONGO_URI, {
+      maxPoolSize: 20,
+      serverSelectionTimeoutMS: 10000,
+      socketTimeoutMS: 45000
+    }).catch(error => {
+      dbConnectionPromise = null;
+      throw error;
+    });
+  }
+  await dbConnectionPromise;
+}
 
 if (!MONGO_URI) {
   console.error('Startup configuration error: MONGO_URI is required');
@@ -120,6 +132,23 @@ if (!JWT_REFRESH_SECRET) {
   console.error('Startup configuration error: JWT_REFRESH_SECRET is required');
   if (require.main === module) process.exit(1);
 }
+
+app.use('/api', async (req, res, next) => {
+  if (process.env.NODE_ENV === 'test') return next();
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    console.error('Database connection failed');
+    res.status(503).json({ message: 'تعذر الاتصال بقاعدة البيانات حالياً' });
+  }
+});
+
+app.use('/api/cars', require('./routers/cars'));
+app.use('/api/carsuser', require('./routers/caruser'));
+app.use('/api/orders', require('./routers/order'));
+app.use('/api/users', require('./routers/user'));
+app.use('/api/favorites', require('./routers/favorite'));
 
 let server;
 
@@ -171,4 +200,6 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, start };
+module.exports = app;
+module.exports.app = app;
+module.exports.start = start;
